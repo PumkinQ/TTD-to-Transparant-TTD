@@ -1,0 +1,163 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  font-family: "Plus Jakarta Sans", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  margin: 0;
+  padding: 0;
+  background-color: #fafafa;
+  color: #111111;
+}
+
+/* Diffused ambient orange-to-peach glow + architectural frosted glass-block grid */
+.glass-grid-canvas {
+  position: relative;
+  min-height: 100vh;
+  background-color: #fafafa;
+  background-image:
+    radial-gradient(62% 52% at 18% 8%, rgba(255, 77, 0, 0.24) 0%, rgba(255, 126, 41, 0.16) 36%, rgba(255, 194, 153, 0.12) 64%, rgba(250, 250, 250, 0) 100%),
+    radial-gradient(58% 54% at 84% 88%, rgba(255, 77, 0, 0.22) 0%, rgba(255, 126, 41, 0.15) 38%, rgba(255, 194, 153, 0.1) 66%, rgba(250, 250, 250, 0) 100%),
+    radial-gradient(42% 40% at 52% 46%, rgba(255, 194, 153, 0.16) 0%, rgba(250, 250, 250, 0) 75%);
+}
+
+.glass-block-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-size: 72px 72px;
+  background-image:
+    linear-gradient(to right, rgba(255, 255, 255, 0.78) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.78) 1px, transparent 1px),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.04) 48%, rgba(255, 126, 41, 0.03) 100%);
+  box-shadow: inset 0 0 120px rgba(255, 255, 255, 0.6);
+}
+
+.glass-block-bevels {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-size: 72px 72px;
+  background-image:
+    linear-gradient(to right, rgba(17, 17, 17, 0.032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(17, 17, 17, 0.032) 1px, transparent 1px);
+  background-position: 1px 1px;
+  backdrop-filter: blur(2px);
+}
+
+/* Frosted glass card surfaces */
+.glass-panel {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 12px 32px -12px rgba(17, 17, 17, 0.08),
+    0 2px 6px rgba(17, 17, 17, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.glass-card {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.82);
+  border-radius: 22px;
+  box-shadow:
+    0 16px 36px -14px rgba(17, 17, 17, 0.07),
+    0 2px 8px rgba(17, 17, 17, 0.025),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.glass-card:hover {
+  border-color: rgba(255, 133, 45, 0.45);
+  box-shadow:
+    0 20px 44px -14px rgba(255, 85, 0, 0.16),
+    0 4px 12px rgba(17, 17, 17, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.96);
+}
+
+/* Vivid bottom-up luminous orange gradient */
+.orange-luminous {
+  background: linear-gradient(180deg, #ff852d 0%, #ff660f 48%, #ff4d00 100%);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow:
+    0 10px 24px -6px rgba(255, 85, 0, 0.42),
+    inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+.orange-luminous:hover:not(:disabled) {
+  background: linear-gradient(180deg, #ff9142 0%, #ff6c1a 46%, #f04800 100%);
+  box-shadow:
+    0 14px 28px -6px rgba(255, 85, 0, 0.52),
+    inset 0 1px 1px rgba(255, 255, 255, 0.55);
+}
+
+.orange-surface-active {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(255, 194, 153, 0.85) 36%,
+    rgba(255, 126, 41, 0.92) 72%,
+    #ff5500 100%
+  );
+  border: 1px solid rgba(255, 126, 41, 0.6);
+  box-shadow:
+    0 24px 48px -12px rgba(255, 85, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+/* Subtle light checkerboard for transparent PNGs */
+.checkerboard-light {
+  background-color: #ffffff;
+  background-image:
+    linear-gradient(45deg, #f0f0f2 25%, transparent 25%),
+    linear-gradient(-45deg, #f0f0f2 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #f0f0f2 75%),
+    linear-gradient(-45deg, transparent 75%, #f0f0f2 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+}
+
+/* Clean minimal range slider */
+input[type="range"].tune-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(17, 17, 17, 0.12);
+  outline: none;
+}
+
+input[type="range"].tune-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff852d 0%, #ff5500 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(255, 85, 0, 0.45);
+  cursor: pointer;
+}
+
+input[type="range"].tune-slider::-moz-range-thumb {
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ff852d 0%, #ff5500 100%);
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 6px rgba(255, 85, 0, 0.45);
+  cursor: pointer;
+}
