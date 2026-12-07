@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import {
   Crop,
+  Eraser,
   RotateCw,
   Eye,
   SlidersHorizontal,
@@ -13,18 +14,24 @@ import type { SignatureItem } from '../types';
 
 interface SignatureCardProps {
   item: SignatureItem;
+  globalRemoveText: boolean;
   onOpenCrop: (id: string) => void;
+  onOpenErase: (id: string) => void;
   onRotate90: (id: string) => void;
   onSensitivityChange: (id: string, sensitivity: number) => void;
+  onToggleRemoveText: (id: string) => void;
   onDownload: (item: SignatureItem) => void;
   onRemove: (id: string) => void;
 }
 
 export const SignatureCard: React.FC<SignatureCardProps> = ({
   item,
+  globalRemoveText,
   onOpenCrop,
+  onOpenErase,
   onRotate90,
   onSensitivityChange,
+  onToggleRemoveText,
   onDownload,
   onRemove,
 }) => {
@@ -34,6 +41,7 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
   const isPendingCrop = item.status === 'pending_crop';
   const isProcessing = item.status === 'processing';
   const hasOutput = Boolean(item.outputUrl);
+  const effectiveRemoveText = item.removeTextOverride ?? globalRemoveText;
 
   const displaySrc = isPendingCrop || isComparing || !hasOutput ? item.srcPreviewUrl : item.outputUrl!;
 
@@ -71,7 +79,7 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
           <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-white/30 backdrop-blur-[2px]">
             <div className="flex items-center gap-1.5 rounded-full bg-white/90 px-3 py-1.5 text-xs font-medium text-[#FF5500] shadow-sm">
               <Loader2 className="h-3.5 w-3.5 animate-spin" strokeWidth={2} />
-              <span>Processing</span>
+              <span>Cleaning...</span>
             </div>
           </div>
         )}
@@ -105,9 +113,9 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
         )}
       </div>
 
-      {/* Inline Sensitivity Tune Slider */}
+      {/* Inline Tune Bar (Sensitivity + Remove Text) */}
       {showTune && !isPendingCrop && (
-        <div className="mt-2.5 flex items-center gap-2.5 rounded-xl border border-black/[0.06] bg-white/75 px-3 py-2">
+        <div className="mt-2.5 flex items-center gap-2 rounded-xl border border-black/[0.06] bg-white/75 px-3 py-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FF5500]" strokeWidth={1.75} />
           <input
             type="range"
@@ -119,9 +127,20 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
             className="tune-slider w-full"
             aria-label="Sensitivity"
           />
-          <span className="w-8 shrink-0 text-right text-[11px] font-semibold text-[#111111]/75 tabular-nums">
+          <span className="w-7 shrink-0 text-right text-[11px] font-semibold text-[#111111]/75 tabular-nums">
             {item.sensitivity > 0 ? `+${item.sensitivity}` : item.sensitivity}
           </span>
+          <button
+            type="button"
+            onClick={() => onToggleRemoveText(item.id)}
+            className={`shrink-0 rounded-lg px-2 py-1 text-[11px] font-semibold transition ${
+              effectiveRemoveText
+                ? 'orange-luminous'
+                : 'border border-black/10 bg-white text-[#111111]/65 hover:text-[#111111]'
+            }`}
+          >
+            Pure Sign
+          </button>
         </div>
       )}
 
@@ -140,6 +159,20 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
 
           {!isPendingCrop && (
             <>
+              <button
+                type="button"
+                onClick={() => onOpenErase(item.id)}
+                title="Erase"
+                className={`inline-flex h-8 items-center gap-1 rounded-xl px-2 text-xs font-medium transition ${
+                  item.eraseMask
+                    ? 'bg-[#FF5500]/15 text-[#FF5500]'
+                    : 'text-[#111111]/75 hover:bg-black/[0.05] hover:text-[#111111]'
+                }`}
+              >
+                <Eraser className="h-3.5 w-3.5" strokeWidth={1.75} />
+                <span className="hidden sm:inline">Erase</span>
+              </button>
+
               <button
                 type="button"
                 onClick={() => onRotate90(item.id)}
@@ -170,7 +203,7 @@ export const SignatureCard: React.FC<SignatureCardProps> = ({
                 onClick={() => setShowTune((v) => !v)}
                 title="Tune"
                 className={`inline-flex h-8 w-8 items-center justify-center rounded-xl transition ${
-                  showTune || item.sensitivity !== 0
+                  showTune || item.sensitivity !== 0 || item.removeTextOverride !== null
                     ? 'bg-[#FF5500]/15 text-[#FF5500]'
                     : 'text-[#111111]/75 hover:bg-black/[0.05] hover:text-[#111111]'
                 }`}

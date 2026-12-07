@@ -1,5 +1,10 @@
-import type { ProcessOptions } from './coreAlgorithm';
-import type { WorkerErrorResponse, WorkerSuccessResponse } from './processor.worker';
+import type { EraseModalSeed, NormalizedCropBox, OcrPrepResult, ProcessOptions } from './coreAlgorithm';
+import type {
+  WorkerErrorResponse,
+  WorkerOcrPrepSuccessResponse,
+  WorkerSeedSuccessResponse,
+  WorkerSuccessResponse,
+} from './processor.worker';
 
 export interface DecodedSource {
   rgba: Uint8ClampedArray;
@@ -102,11 +107,25 @@ export async function encodeRgbaToPngBlob(
 
 class SignatureWorkerRunner {
   private worker: Worker | null = null;
-  private pending = new Map<
+  private pendingProcess = new Map<
     string,
     {
       jobToken: number;
       resolve: (res: ProcessedImageResult) => void;
+      reject: (err: Error) => void;
+    }
+  >();
+  private pendingSeed = new Map<
+    string,
+    {
+      resolve: (seed: EraseModalSeed) => void;
+      reject: (err: Error) => void;
+    }
+  >();
+  private pendingOcrPrep = new Map<
+    string,
+    {
+      resolve: (prep: OcrPrepResult) => void;
       reject: (err: Error) => void;
     }
   >();
@@ -117,13 +136,43 @@ class SignatureWorkerRunner {
         type: 'module',
       });
       this.worker.onmessage = async (
-        event: MessageEvent<WorkerSuccessResponse | WorkerErrorResponse>
+        event: MessageEvent<
+          | WorkerSuccessResponse
+          | WorkerSeedSuccessResponse
+          | WorkerOcrPrepSuccessResponse
+          | WorkerErrorResponse
+        >
       ) => {
         const data = event.data;
         const key = `${data.id}::${data.jobToken}`;
-        const entry = this.pending.get(key);
+
+        if (data.type === 'ocr_prep') {
+          const entry = this.pendingOcrPrep.get(key);
+          if (!entry) return;
+          this.pendingOcrPrep.delete(key);
+          if (!data.ok) {
+            entry.reject(new Error(data.error));
+            return;
+          }
+          entry.resolve(data.prep);
+          return;
+        }
+
+        if (data.type === 'erase_seed') {
+          const entry = this.pendingSeed.get(key);
+          if (!entry) return;
+          this.pendingSeed.delete(key);
+          if (!data.ok) {
+            entry.reject(new Error(data.error));
+            return;
+          }
+          entry.resolve(data.seed);
+          return;
+        }
+
+        const entry = this.pendingProcess.get(key);
         if (!entry) return;
-        this.pending.delete(key);
+        this.pendingProcess.delete(key);
 
         if (!data.ok) {
           entry.reject(new Error(data.error));
@@ -146,10 +195,18 @@ class SignatureWorkerRunner {
         }
       };
       this.worker.onerror = (err) => {
-        for (const [, entry] of this.pending) {
+        for (const [, entry] of this.pendingProcess) {
           entry.reject(new Error(err.message || 'Worker error'));
         }
-        this.pending.clear();
+        for (const [, entry] of this.pendingSeed) {
+          entry.reject(new Error(err.message || 'Worker error'));
+        }
+        for (const [, entry] of this.pendingOcrPrep) {
+          entry.reject(new Error(err.message || 'Worker error'));
+        }
+        this.pendingProcess.clear();
+        this.pendingSeed.clear();
+        this.pendingOcrPrep.clear();
       };
     }
     return this.worker;
@@ -167,16 +224,86 @@ class SignatureWorkerRunner {
     const copy = new Uint8ClampedArray(srcRgba);
     const key = `${id}::${jobToken}`;
 
+    // Clone eraseMask so caller's state buffer is never transferred/detached
+    const safeOptions: ProcessOptions = options.eraseMask
+      ? { ...options, eraseMask: new Uint8Array(options.eraseMask) }
+      : options;
+
     return new Promise<ProcessedImageResult>((resolve, reject) => {
-      this.pending.set(key, { jobToken, resolve, reject });
+      this.pendingProcess.set(key, { jobToken, resolve, reject });
       worker.postMessage(
         {
+          type: 'process',
           id,
           jobToken,
           buffer: copy.buffer,
           width,
           height,
-          options,
+          options: safeOptions,
+        },
+        [copy.buffer]
+      );
+    });
+  }
+
+  buildEraseSeed(
+    id: string,
+    srcRgba: Uint8ClampedArray,
+    width: number,
+    height: number,
+    options: ProcessOptions
+  ): Promise<EraseModalSeed> {
+    const worker = this.getWorker();
+    const copy = new Uint8ClampedArray(srcRgba);
+    const seedToken = Date.now() + Math.floor(Math.random() * 1000);
+    const key = `${id}::${seedToken}`;
+
+    const safeOptions: ProcessOptions = options.eraseMask
+      ? { ...options, eraseMask: new Uint8Array(options.eraseMask) }
+      : options;
+
+    return new Promise<EraseModalSeed>((resolve, reject) => {
+      this.pendingSeed.set(key, { resolve, reject });
+      worker.postMessage(
+        {
+          type: 'erase_seed',
+          id,
+          jobToken: seedToken,
+          buffer: copy.buffer,
+          width,
+          height,
+          options: safeOptions,
+        },
+        [copy.buffer]
+      );
+    });
+  }
+
+  prepareOcr(
+    id: string,
+    srcRgba: Uint8ClampedArray,
+    width: number,
+    height: number,
+    preRotate: number,
+    cropBox?: NormalizedCropBox | null
+  ): Promise<OcrPrepResult> {
+    const worker = this.getWorker();
+    const copy = new Uint8ClampedArray(srcRgba);
+    const prepToken = Date.now() + Math.floor(Math.random() * 10000);
+    const key = `${id}::${prepToken}`;
+
+    return new Promise<OcrPrepResult>((resolve, reject) => {
+      this.pendingOcrPrep.set(key, { resolve, reject });
+      worker.postMessage(
+        {
+          type: 'ocr_prep',
+          id,
+          jobToken: prepToken,
+          buffer: copy.buffer,
+          width,
+          height,
+          preRotate,
+          cropBox,
         },
         [copy.buffer]
       );

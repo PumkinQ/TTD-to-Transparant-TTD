@@ -1,6 +1,15 @@
-import { processSignatureBuffer, type ProcessOptions } from './coreAlgorithm';
+import {
+  buildEraseModalSeed,
+  prepareOcrInput,
+  processSignatureBuffer,
+  type EraseModalSeed,
+  type NormalizedCropBox,
+  type OcrPrepResult,
+  type ProcessOptions,
+} from './coreAlgorithm';
 
-export interface WorkerRequest {
+export interface ProcessWorkerRequest {
+  type?: 'process';
   id: string;
   jobToken: number;
   buffer: ArrayBuffer;
@@ -9,7 +18,31 @@ export interface WorkerRequest {
   options: ProcessOptions;
 }
 
+export interface EraseSeedWorkerRequest {
+  type: 'erase_seed';
+  id: string;
+  jobToken: number;
+  buffer: ArrayBuffer;
+  width: number;
+  height: number;
+  options: ProcessOptions;
+}
+
+export interface OcrPrepWorkerRequest {
+  type: 'ocr_prep';
+  id: string;
+  jobToken: number;
+  buffer: ArrayBuffer;
+  width: number;
+  height: number;
+  preRotate: number;
+  cropBox?: NormalizedCropBox | null;
+}
+
+export type WorkerRequest = ProcessWorkerRequest | EraseSeedWorkerRequest | OcrPrepWorkerRequest;
+
 export interface WorkerSuccessResponse {
+  type: 'process';
   id: string;
   jobToken: number;
   ok: true;
@@ -20,7 +53,24 @@ export interface WorkerSuccessResponse {
   autoCutoff: number;
 }
 
+export interface WorkerSeedSuccessResponse {
+  type: 'erase_seed';
+  id: string;
+  jobToken: number;
+  ok: true;
+  seed: EraseModalSeed;
+}
+
+export interface WorkerOcrPrepSuccessResponse {
+  type: 'ocr_prep';
+  id: string;
+  jobToken: number;
+  ok: true;
+  prep: OcrPrepResult;
+}
+
 export interface WorkerErrorResponse {
+  type: 'process' | 'erase_seed' | 'ocr_prep';
   id: string;
   jobToken: number;
   ok: false;
@@ -28,14 +78,52 @@ export interface WorkerErrorResponse {
 }
 
 self.onmessage = (event: MessageEvent<WorkerRequest>) => {
-  const { id, jobToken, buffer, width, height, options } = event.data;
+  const req = event.data;
+  const reqType = req.type ?? 'process';
   try {
-    const src = new Uint8ClampedArray(buffer);
-    const result = processSignatureBuffer(src, width, height, options);
+    const src = new Uint8ClampedArray(req.buffer);
+
+    if (reqType === 'ocr_prep') {
+      const r = req as OcrPrepWorkerRequest;
+      const prep = prepareOcrInput(src, r.width, r.height, r.preRotate, r.cropBox);
+      const msg: WorkerOcrPrepSuccessResponse = {
+        type: 'ocr_prep',
+        id: r.id,
+        jobToken: r.jobToken,
+        ok: true,
+        prep,
+      };
+      (self as unknown as Worker).postMessage(msg, [prep.normGray.buffer]);
+      return;
+    }
+
+    if (reqType === 'erase_seed') {
+      const r = req as EraseSeedWorkerRequest;
+      const seed = buildEraseModalSeed(src, r.width, r.height, r.options);
+      const msg: WorkerSeedSuccessResponse = {
+        type: 'erase_seed',
+        id: r.id,
+        jobToken: r.jobToken,
+        ok: true,
+        seed,
+      };
+      (self as unknown as Worker).postMessage(msg, [
+        seed.preErasedRgba.buffer,
+        seed.maskAlpha.buffer,
+        seed.initialModalAlpha.buffer,
+        seed.autoModalAlpha.buffer,
+        seed.baseMaskRotated.buffer,
+      ]);
+      return;
+    }
+
+    const r = req as ProcessWorkerRequest;
+    const result = processSignatureBuffer(src, r.width, r.height, r.options);
     const outCopy = new Uint8ClampedArray(result.rgba);
     const msg: WorkerSuccessResponse = {
-      id,
-      jobToken,
+      type: 'process',
+      id: r.id,
+      jobToken: r.jobToken,
       ok: true,
       buffer: outCopy.buffer,
       width: result.width,
@@ -46,8 +134,9 @@ self.onmessage = (event: MessageEvent<WorkerRequest>) => {
     (self as unknown as Worker).postMessage(msg, [outCopy.buffer]);
   } catch (err) {
     const msg: WorkerErrorResponse = {
-      id,
-      jobToken,
+      type: reqType,
+      id: req.id,
+      jobToken: req.jobToken,
       ok: false,
       error: err instanceof Error ? err.message : 'Processing failed',
     };

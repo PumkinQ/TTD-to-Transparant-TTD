@@ -1,4 +1,4 @@
-import type { InkMode, NormalizedCropBox, PaddingPreset } from './engine/coreAlgorithm';
+import type { InkMode, NormalizedCropBox, OcrWordBox, PaddingPreset } from './engine/coreAlgorithm';
 
 export type WorkflowMode = 'auto' | 'manual';
 
@@ -22,6 +22,17 @@ export interface SignatureItem {
   manualRotate: number;
   preRotate: number;
   cropBox: NormalizedCropBox | null;
+  removeTextOverride: boolean | null;
+
+  // Cached OCR word boxes per (preRotate, cropBox)
+  ocrWords: OcrWordBox[] | null;
+  ocrCacheKey: string;
+
+  // Non-destructive manual erase mask in canonical (pre-rotation, pre-pad) frame
+  eraseMask: Uint8Array | null;
+  eraseMaskWidth: number;
+  eraseMaskHeight: number;
+  autoRetrim: boolean;
 
   // Output PNG result
   outputUrl?: string;
@@ -34,4 +45,5 @@ export interface SignatureItem {
 export interface GlobalSettings {
   inkMode: InkMode;
   paddingPreset: PaddingPreset;
+  removeText: boolean;
 }

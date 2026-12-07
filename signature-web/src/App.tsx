@@ -8,9 +8,11 @@ import {
   Upload,
   Loader2,
 } from 'lucide-react';
-import type { InkMode, NormalizedCropBox, PaddingPreset } from './engine/coreAlgorithm';
+import type { InkMode, NormalizedCropBox, OcrWordBox, PaddingPreset } from './engine/coreAlgorithm';
 import { decodeImageWithExif, signatureRunner } from './engine/imageLoader';
+import { ocrService } from './engine/ocrService';
 import { ManualCropModal } from './components/ManualCropModal';
+import { EraseModal } from './components/EraseModal';
 import { SignatureCard } from './components/SignatureCard';
 import type { GlobalSettings, SignatureItem, WorkflowMode } from './types';
 
@@ -40,9 +42,11 @@ export function App() {
   const [globalSettings, setGlobalSettings] = useState<GlobalSettings>({
     inkMode: 'original',
     paddingPreset: 'balanced',
+    removeText: true,
   });
   const [isDraggingOver, setIsDraggingOver] = useState(false);
   const [activeCropId, setActiveCropId] = useState<string | null>(null);
+  const [activeEraseId, setActiveEraseId] = useState<string | null>(null);
   const [isZipping, setIsZipping] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -69,6 +73,11 @@ export function App() {
     async (itemSnapshot: SignatureItem, overrides?: Partial<GlobalSettings>) => {
       const settings = { ...globalRef.current, ...overrides };
       const token = itemSnapshot.jobToken + 1;
+      const effectivePureSign = itemSnapshot.removeTextOverride ?? settings.removeText;
+      const ocrKey = JSON.stringify({
+        preRotate: itemSnapshot.preRotate,
+        cropBox: itemSnapshot.cropBox,
+      });
 
       setItems((prev) =>
         prev.map((it) =>
@@ -79,6 +88,34 @@ export function App() {
       );
 
       try {
+        let ocrWords: OcrWordBox[] | null = itemSnapshot.ocrWords;
+        if (effectivePureSign && itemSnapshot.ocrCacheKey !== ocrKey) {
+          const prep = await signatureRunner.prepareOcr(
+            itemSnapshot.id,
+            itemSnapshot.srcRgba,
+            itemSnapshot.srcWidth,
+            itemSnapshot.srcHeight,
+            itemSnapshot.preRotate,
+            itemSnapshot.cropBox
+          );
+          ocrWords = await ocrService.detectWords(
+            prep.normGray,
+            prep.width,
+            prep.height,
+            prep.rotate90CcwForOcr
+          );
+
+          // Check if item was superseded or removed during async OCR
+          const stillCurrent = itemsRef.current.find((it) => it.id === itemSnapshot.id);
+          if (!stillCurrent || stillCurrent.jobToken !== token) return;
+
+          setItems((prev) =>
+            prev.map((it) =>
+              it.id === itemSnapshot.id ? { ...it, ocrWords, ocrCacheKey: ocrKey } : it
+            )
+          );
+        }
+
         const res = await signatureRunner.run(
           itemSnapshot.id,
           token,
@@ -92,6 +129,12 @@ export function App() {
             manualRotate: itemSnapshot.manualRotate,
             preRotate: itemSnapshot.preRotate,
             cropBox: itemSnapshot.cropBox,
+            removeText: effectivePureSign,
+            ocrWords,
+            eraseMask: itemSnapshot.eraseMask,
+            eraseMaskWidth: itemSnapshot.eraseMaskWidth,
+            eraseMaskHeight: itemSnapshot.eraseMaskHeight,
+            autoRetrim: itemSnapshot.autoRetrim,
           }
         );
 
@@ -156,6 +199,13 @@ export function App() {
             manualRotate: 0,
             preRotate: 0,
             cropBox: null,
+            removeTextOverride: null,
+            ocrWords: null,
+            ocrCacheKey: '',
+            eraseMask: null,
+            eraseMaskWidth: 0,
+            eraseMaskHeight: 0,
+            autoRetrim: true,
           });
         } catch {
           // Skip unreadable files quietly
@@ -279,6 +329,12 @@ export function App() {
       ...target,
       cropBox,
       preRotate,
+      ocrWords: null,
+      ocrCacheKey: '',
+      eraseMask: null,
+      eraseMaskWidth: 0,
+      eraseMaskHeight: 0,
+      autoRetrim: true,
     };
     setItems((prev) => prev.map((it) => (it.id === itemId ? updated : it)));
     void runProcessingForItem(updated);
@@ -291,6 +347,41 @@ export function App() {
     } else {
       setActiveCropId(null);
     }
+  };
+
+  const handleApplyErase = (
+    itemId: string,
+    eraseMask: Uint8Array | null,
+    baseWidth: number,
+    baseHeight: number,
+    autoRetrim: boolean
+  ) => {
+    const target = itemsRef.current.find((it) => it.id === itemId);
+    setActiveEraseId(null);
+    if (!target) return;
+
+    const updated: SignatureItem = {
+      ...target,
+      eraseMask,
+      eraseMaskWidth: eraseMask ? baseWidth : 0,
+      eraseMaskHeight: eraseMask ? baseHeight : 0,
+      autoRetrim,
+    };
+    setItems((prev) => prev.map((it) => (it.id === itemId ? updated : it)));
+    void runProcessingForItem(updated);
+  };
+
+  const handleToggleCardRemoveText = (id: string) => {
+    const target = itemsRef.current.find((it) => it.id === id);
+    if (!target) return;
+    const currentEffective = target.removeTextOverride ?? globalRef.current.removeText;
+    const nextOverride = !currentEffective;
+    const updated: SignatureItem = {
+      ...target,
+      removeTextOverride: nextOverride === globalRef.current.removeText ? null : nextOverride,
+    };
+    setItems((prev) => prev.map((it) => (it.id === id ? updated : it)));
+    void runProcessingForItem(updated);
   };
 
   const handleGlobalChange = (patch: Partial<GlobalSettings>) => {
@@ -349,6 +440,7 @@ export function App() {
       return prev.filter((it) => it.id !== id);
     });
     if (activeCropId === id) setActiveCropId(null);
+    if (activeEraseId === id) setActiveEraseId(null);
   };
 
   const handleClearAll = () => {
@@ -358,6 +450,7 @@ export function App() {
     }
     setItems([]);
     setActiveCropId(null);
+    setActiveEraseId(null);
   };
 
   const readyCount = useMemo(
@@ -368,6 +461,11 @@ export function App() {
   const activeCropItem = useMemo(
     () => items.find((it) => it.id === activeCropId) ?? null,
     [items, activeCropId]
+  );
+
+  const activeEraseItem = useMemo(
+    () => items.find((it) => it.id === activeEraseId) ?? null,
+    [items, activeEraseId]
   );
 
   const hasNextInQueue = useMemo(() => {
@@ -525,9 +623,12 @@ export function App() {
               <SignatureCard
                 key={item.id}
                 item={item}
+                globalRemoveText={globalSettings.removeText}
                 onOpenCrop={(id) => setActiveCropId(id)}
+                onOpenErase={(id) => setActiveEraseId(id)}
                 onRotate90={handleRotate90}
                 onSensitivityChange={handleSensitivityChange}
+                onToggleRemoveText={handleToggleCardRemoveText}
                 onDownload={handleDownloadSingle}
                 onRemove={handleRemove}
               />
@@ -600,6 +701,21 @@ export function App() {
 
             <div className="h-5 w-px bg-black/10" />
 
+            {/* Pure Sign Toggle */}
+            <button
+              type="button"
+              onClick={() => handleGlobalChange({ removeText: !globalSettings.removeText })}
+              className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                globalSettings.removeText
+                  ? 'orange-luminous'
+                  : 'border border-black/10 bg-white/75 text-[#111111]/70 hover:bg-white hover:text-[#111111]'
+              }`}
+            >
+              Pure Sign
+            </button>
+
+            <div className="h-5 w-px bg-black/10" />
+
             <button
               type="button"
               disabled={readyCount === 0 || isZipping}
@@ -624,6 +740,18 @@ export function App() {
           hasNextInQueue={hasNextInQueue}
           onClose={() => setActiveCropId(null)}
           onApply={handleApplyCrop}
+        />
+      )}
+
+      {/* Precision Erase Modal */}
+      {activeEraseItem && (
+        <EraseModal
+          item={activeEraseItem}
+          inkMode={globalSettings.inkMode}
+          paddingPreset={globalSettings.paddingPreset}
+          removeText={globalSettings.removeText}
+          onClose={() => setActiveEraseId(null)}
+          onApply={handleApplyErase}
         />
       )}
     </div>
